@@ -73,6 +73,14 @@ export const zhCn: Dict = {
   apBehaviorKeep: '保持开启',
   apBehaviorCloseOnSta: '连接 Wi-Fi 后关闭',
 
+  sectionSensor: '温湿度校准',
+  sensorTempOffset: '温度偏移 (°C)',
+  sensorTempOffsetHint: '偏移 = 参考温度 - 屏幕温度，范围 -10.0 ~ 10.0（建议拔掉 USB 静置冷却 10 分钟后再校准）',
+  sensorHumidityOffset: '湿度偏移 (%)',
+  sensorHumidityOffsetHint: '偏移 = 参考湿度 - 屏幕湿度，整数范围 -25 ~ 25',
+  sensorValidationTempOffset: '温度偏移需为 -10.0 ~ 10.0 之间的数字。',
+  sensorValidationHumidityOffset: '湿度偏移需为 -25 ~ 25 之间的整数。',
+
   sectionStatusNetwork: '网络信息',
   sectionStatusStorage: '储存信息',
   sysInfoWifi: 'Wi-Fi',

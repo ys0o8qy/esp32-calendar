@@ -28,10 +28,9 @@ add_executable(calendar_sim
     png_writer.c
     ../components/calendar_home/src/calendar_model.c
     ../components/calendar_home/src/calendar_font_zh.c
-    ../components/calendar_home/src/calendar_font_fusion_28.c
-    ../components/calendar_home/src/calendar_font_fusion_48.c
-    ../components/calendar_home/src/calendar_font_digits_28.c
-    ../components/calendar_home/src/calendar_font_digits_48.c
+    ../components/calendar_home/src/calendar_font_zh_20.c
+    ../components/calendar_home/src/calendar_font_digits_84.c
+    ../components/calendar_home/src/calendar_font_digits_36.c
     ../components/calendar_home/src/calendar_theme.c
     ../components/calendar_home/src/calendar_ui.c
 )

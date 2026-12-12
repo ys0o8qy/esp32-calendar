@@ -15,9 +15,12 @@ typedef struct {
     bool rtc_fallback_used;
     bool shtc3_available;
     bool indoor_valid;
+    bool battery_valid;
     struct tm local_time;
     float temperature_c;
     float humidity_percent;
+    int battery_mv;
+    int battery_percent;
 } calendar_board_snapshot_t;
 
 esp_err_t calendar_board_data_init(void);

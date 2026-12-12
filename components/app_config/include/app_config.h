@@ -54,6 +54,8 @@ typedef struct {
     char llm_visible_cap_groups[APP_CONFIG_STR_LEN];
     char enabled_lua_modules[APP_CONFIG_STR_LEN];
     char time_timezone[APP_CONFIG_TIMEZONE_LEN];
+    char sensor_temp_offset[16];
+    char sensor_humidity_offset[16];
 } app_config_t;
 
 esp_err_t app_config_init(void);

@@ -72,6 +72,14 @@ export const en = {
   apBehaviorKeep: 'Keep On',
   apBehaviorCloseOnSta: 'Turn Off After Wi-Fi Connects',
 
+  sectionSensor: 'Sensor Calibration',
+  sensorTempOffset: 'Temperature Offset (°C)',
+  sensorTempOffsetHint: 'Offset = reference - displayed, range -10.0 to 10.0 (cool down off USB for 10 min first)',
+  sensorHumidityOffset: 'Humidity Offset (%)',
+  sensorHumidityOffsetHint: 'Offset = reference - displayed, integer range -25 to 25',
+  sensorValidationTempOffset: 'Temperature offset must be a number between -10.0 and 10.0.',
+  sensorValidationHumidityOffset: 'Humidity offset must be an integer between -25 and 25.',
+
   sectionStatusNetwork: 'Network',
   sectionStatusStorage: 'Storage',
   sysInfoWifi: 'Wi-Fi',

@@ -1,5 +1,9 @@
 # Project Agent Workflow
 
+Start every repository task from `docs/workflows/development-sop.md`. Use that
+SOP for evidence gathering, request classification, verification selection,
+publish/merge handling, and final reporting.
+
 Prefer existing LVGL widgets/components before custom UI components. Check the
 vendored LVGL widget set first; only implement a custom component when LVGL does
 not provide an appropriate widget or when the built-in widget cannot satisfy the

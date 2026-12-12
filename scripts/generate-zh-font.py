@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the LVGL 1bpp Fusion Pixel Font subset for the calendar UI."""
+"""Generate the LVGL 1bpp Fusion Pixel and bold numeric fonts for the calendar UI."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ SOURCE_PATHS = [
     CALENDAR_HOME_SRC / "calendar_ui.c",
     CALENDAR_HOME_SRC / "calendar_board_data.c",
     CALENDAR_HOME_SRC / "calendar_home.c",
+    ROOT / "main/main.c",
     ROOT / "sim/main_sdl.c",
 ]
 OUTPUT_C = CALENDAR_HOME_SRC / "calendar_font_zh.c"
@@ -23,59 +24,58 @@ OUTPUT_H = CALENDAR_HOME_SRC / "calendar_font_zh.h"
 FONT_SIZE = 10
 FONT_BPP = 1
 FONT_NAME = "calendar_font_zh_16"
+
 LARGE_FONT_VARIANTS = [
     {
-        "output": CALENDAR_HOME_SRC / "calendar_font_fusion_48.c",
-        "size": 48,
-        "name": "calendar_font_fusion_48",
-        "symbols": "0123456789:",
-    },
-    {
-        "output": CALENDAR_HOME_SRC / "calendar_font_fusion_28.c",
-        "size": 28,
-        "name": "calendar_font_fusion_28",
-        "symbols": "0123456789-%°C",
+        "output": CALENDAR_HOME_SRC / "calendar_font_zh_20.c",
+        "size": 20,
+        "name": "calendar_font_zh_20",
+        "symbols": "0123456789年月日周一二三四五六等待时间同步 ",
     },
 ]
+
 NUMERIC_FONT_VARIANTS = [
     {
-        "output": CALENDAR_HOME_SRC / "calendar_font_digits_48.c",
-        "name": "calendar_font_digits_48",
-        "symbols": "0123456789:",
-        "width": 22,
-        "height": 38,
-        "stroke": 6,
-        "advance": 25,
-        "line_height": 38,
+        "output": CALENDAR_HOME_SRC / "calendar_font_digits_84.c",
+        "name": "calendar_font_digits_84",
+        "symbols": "0123456789:-",
+        "width": 44,
+        "height": 80,
+        "stroke": 10,
+        "advance": 52,
+        "line_height": 80,
         "base_line": 0,
-        "char_widths": {":": 8},
-        "char_advances": {":": 10},
+        "char_widths": {"1": 18, ":": 12, "-": 32},
+        "char_advances": {"1": 26, ":": 20, "-": 40},
     },
     {
-        "output": CALENDAR_HOME_SRC / "calendar_font_digits_28.c",
-        "name": "calendar_font_digits_28",
-        "symbols": "0123456789-%°C",
-        "width": 13,
-        "height": 22,
+        "output": CALENDAR_HOME_SRC / "calendar_font_digits_36.c",
+        "name": "calendar_font_digits_36",
+        "symbols": "0123456789.-%°C",
+        "width": 19,
+        "height": 34,
         "stroke": 4,
-        "advance": 14,
-        "line_height": 22,
+        "advance": 22,
+        "line_height": 34,
         "base_line": 0,
-        "char_widths": {"°": 9},
-        "char_advances": {"°": 9},
+        "char_widths": {"1": 10, ".": 5, "°": 10, "%": 20, "-": 14, "C": 17},
+        "char_advances": {"1": 13, ".": 8, "°": 12, "%": 22, "-": 17, "C": 19},
     },
 ]
+
 REQUIRED_ASCII_CHARS = (
     "0123456789"
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     "abcdefghijklmnopqrstuvwxyz"
-    " :%-./+"
+    " :%-./+·°"
 )
 
 
 def extract_chars() -> list[str]:
     chars: set[str] = set(REQUIRED_ASCII_CHARS)
     for path in SOURCE_PATHS:
+        if not path.exists():
+            continue
         source = path.read_text(encoding="utf-8")
         for literal in re.findall(r'"((?:[^"\\]|\\.)*)"', source):
             for char in literal:
@@ -120,7 +120,7 @@ def build_lv_font_conv_command(
     ]
 
 
-def draw_rect(glyph: list[list[int]], x: int, y: int, w: int, h: int) -> None:
+def draw_rect(glyph: list[list[int]], x: int, y: int, w: int, h: int, val: int = 1) -> None:
     height = len(glyph)
     width = len(glyph[0]) if height else 0
     x0 = max(0, x)
@@ -129,17 +129,14 @@ def draw_rect(glyph: list[list[int]], x: int, y: int, w: int, h: int) -> None:
     y1 = min(height, y + h)
     for row in range(y0, y1):
         for col in range(x0, x1):
-            glyph[row][col] = 1
+            glyph[row][col] = val
 
 
-def draw_diagonal(glyph: list[list[int]], thickness: int) -> None:
-    height = len(glyph)
-    width = len(glyph[0]) if height else 0
-    if height == 0 or width == 0:
-        return
-    for row in range(height):
-        col = round(row * (width - 1) / max(1, height - 1))
-        draw_rect(glyph, col - thickness // 2, row, thickness, thickness)
+def draw_ring(glyph: list[list[int]], x: int, y: int, size: int, thickness: int) -> None:
+    draw_rect(glyph, x, y, size, size, 1)
+    inner = size - 2 * thickness
+    if inner > 0:
+        draw_rect(glyph, x + thickness, y + thickness, inner, inner, 0)
 
 
 def draw_rising_diagonal(glyph: list[list[int]], thickness: int) -> None:
@@ -154,25 +151,30 @@ def draw_rising_diagonal(glyph: list[list[int]], thickness: int) -> None:
 
 def render_digit_glyph(char: str, *, width: int, height: int, stroke: int) -> list[list[int]]:
     glyph = [[0 for _ in range(width)] for _ in range(height)]
-    mid_y = height // 2 - stroke // 2
-    lower_y = height // 2
-    horizontal_x = max(0, stroke // 2)
-    horizontal_w = max(1, width - stroke)
-    upper_h = max(1, height // 2)
-    lower_h = max(1, height - lower_y - stroke // 2)
+    mid_y = (height - stroke) // 2
+    upper_h = mid_y + stroke
+    lower_y = mid_y
+    lower_h = height - lower_y
+
+    if char == "1":
+        stem_x = max(0, width - stroke)
+        draw_rect(glyph, stem_x, 0, stroke, height)
+        flag_w = max(2, width - stroke)
+        flag_h = max(2, stroke)
+        draw_rect(glyph, 0, stroke // 2, flag_w, flag_h)
+        return glyph
 
     segments = {
-        "A": (horizontal_x, 0, horizontal_w, stroke),
-        "B": (width - stroke, stroke // 2, stroke, upper_h),
+        "A": (0, 0, width, stroke),
+        "B": (width - stroke, 0, stroke, upper_h),
         "C": (width - stroke, lower_y, stroke, lower_h),
-        "D": (horizontal_x, height - stroke, horizontal_w, stroke),
+        "D": (0, height - stroke, width, stroke),
         "E": (0, lower_y, stroke, lower_h),
-        "F": (0, stroke // 2, stroke, upper_h),
-        "G": (horizontal_x, mid_y, horizontal_w, stroke),
+        "F": (0, 0, stroke, upper_h),
+        "G": (0, mid_y, width, stroke),
     }
     segment_map = {
         "0": "ABCDEF",
-        "1": "BC",
         "2": "ABGED",
         "3": "ABGCD",
         "4": "FBGC",
@@ -189,19 +191,25 @@ def render_digit_glyph(char: str, *, width: int, height: int, stroke: int) -> li
         for segment in segment_map[char]:
             draw_rect(glyph, *segments[segment])
     elif char == ":":
-        dot = max(2, stroke)
+        dot = min(width, max(4, stroke))
         x = (width - dot) // 2
         draw_rect(glyph, x, height // 3 - dot // 2, dot, dot)
         draw_rect(glyph, x, height * 2 // 3 - dot // 2, dot, dot)
-    elif char == "%":
-        dot = max(3, stroke + 1)
-        draw_rect(glyph, 0, 1, dot, dot)
-        draw_rect(glyph, width - dot, height - dot - 2, dot, dot)
-        draw_rising_diagonal(glyph, max(2, stroke // 2))
-    elif char == "°":
-        dot = min(width - 2, max(5, stroke + 2))
+    elif char == ".":
+        dot = min(width, max(4, stroke + 1))
         x = (width - dot) // 2
-        draw_rect(glyph, x, 2, dot, dot)
+        draw_rect(glyph, x, height - dot, dot, dot)
+    elif char == "%":
+        ring = max(6, stroke * 2)
+        ring_t = max(2, stroke // 2)
+        draw_ring(glyph, 0, 1, ring, ring_t)
+        draw_ring(glyph, width - ring, height - ring - 1, ring, ring_t)
+        draw_rising_diagonal(glyph, max(2, stroke - 1))
+    elif char == "°":
+        ring = min(width, max(8, stroke * 2 + 2))
+        ring_t = max(2, stroke // 2)
+        x = (width - ring) // 2
+        draw_ring(glyph, x, 1, ring, ring_t)
     else:
         draw_rect(glyph, 0, 0, width, height)
 
@@ -407,10 +415,9 @@ def write_header() -> None:
 #include "lvgl.h"
 
 LV_FONT_DECLARE({FONT_NAME});
-LV_FONT_DECLARE(calendar_font_fusion_48);
-LV_FONT_DECLARE(calendar_font_fusion_28);
-LV_FONT_DECLARE(calendar_font_digits_48);
-LV_FONT_DECLARE(calendar_font_digits_28);
+LV_FONT_DECLARE(calendar_font_zh_20);
+LV_FONT_DECLARE(calendar_font_digits_84);
+LV_FONT_DECLARE(calendar_font_digits_36);
 """,
         encoding="utf-8",
     )

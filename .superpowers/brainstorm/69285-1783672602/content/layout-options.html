@@ -1,0 +1,235 @@
+<style>
+  #rlcd-layout-options .cards {
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  }
+
+  #rlcd-layout-options .card-image {
+    aspect-ratio: auto;
+    padding: 1.1rem;
+  }
+
+  #rlcd-layout-options .rlcd-screen {
+    width: min(100%, 400px);
+    aspect-ratio: 4 / 3;
+    container-type: inline-size;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 2px solid var(--text-primary);
+    box-shadow: 0 0 0 1px var(--border);
+    position: relative;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #rlcd-layout-options .date {
+    font-size: 4.2cqw;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+  }
+
+  #rlcd-layout-options .clock {
+    font-size: 18cqw;
+    line-height: 0.9;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+  }
+
+  #rlcd-layout-options .sensor-label {
+    font-size: 3.5cqw;
+    color: var(--text-secondary);
+  }
+
+  #rlcd-layout-options .sensor-value {
+    font-size: 9.2cqw;
+    line-height: 1;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  #rlcd-layout-options .degree {
+    font-size: 0.52em;
+    vertical-align: 0.45em;
+  }
+
+  #rlcd-layout-options .layout-a {
+    display: grid;
+    grid-template-rows: auto 1fr 31cqw;
+    gap: 3cqw;
+    padding: 5cqw;
+  }
+
+  #rlcd-layout-options .layout-a .date {
+    text-align: center;
+  }
+
+  #rlcd-layout-options .layout-a .clock {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #rlcd-layout-options .layout-a .sensor-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3cqw;
+  }
+
+  #rlcd-layout-options .layout-a .sensor {
+    border: 1px solid currentColor;
+    padding: 3.2cqw 4cqw;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  #rlcd-layout-options .layout-b {
+    display: grid;
+    grid-template-columns: 61% 39%;
+  }
+
+  #rlcd-layout-options .layout-b .primary {
+    padding: 7cqw 4cqw 6cqw 6cqw;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8cqw;
+  }
+
+  #rlcd-layout-options .layout-b .primary .clock {
+    font-size: 20cqw;
+  }
+
+  #rlcd-layout-options .layout-b .rail {
+    border-left: 1px solid currentColor;
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+  }
+
+  #rlcd-layout-options .layout-b .sensor {
+    padding: 6cqw 4cqw;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5cqw;
+  }
+
+  #rlcd-layout-options .layout-b .sensor + .sensor {
+    border-top: 1px solid currentColor;
+  }
+
+  #rlcd-layout-options .layout-b .sensor-value {
+    font-size: 8.4cqw;
+  }
+
+  #rlcd-layout-options .layout-c {
+    padding: 7cqw 7cqw 6cqw;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    text-align: center;
+  }
+
+  #rlcd-layout-options .layout-c .clock {
+    font-size: 21cqw;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #rlcd-layout-options .layout-c .sensor-row {
+    border-top: 1px solid currentColor;
+    padding-top: 5cqw;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  #rlcd-layout-options .layout-c .sensor + .sensor {
+    border-left: 1px solid currentColor;
+  }
+
+  #rlcd-layout-options .layout-c .sensor-value {
+    margin-top: 2cqw;
+  }
+
+  #rlcd-layout-options .recommendation {
+    color: var(--accent);
+    font-weight: 500;
+  }
+</style>
+
+<div id="rlcd-layout-options">
+  <h2>哪种首页布局更适合 400×300 RLCD？</h2>
+  <p class="subtitle">三个方案都只保留日期、时间、温度和湿度；正常状态不显示 Wi‑Fi 或系统信息。</p>
+
+  <div class="cards">
+    <div class="card" data-choice="a" onclick="toggleSelect(this)">
+      <div class="card-image">
+        <div class="rlcd-screen layout-a" role="img" aria-label="居中日期和大时钟，底部为并排的温度湿度卡片">
+          <div class="date">周五 · 7月10日</div>
+          <div class="clock">10:28</div>
+          <div class="sensor-row">
+            <div class="sensor">
+              <div class="sensor-label">温度</div>
+              <div class="sensor-value">27.1<span class="degree">°C</span></div>
+            </div>
+            <div class="sensor">
+              <div class="sensor-label">湿度</div>
+              <div class="sensor-value">76<span class="degree">%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <h3>A · 全宽主时钟 + 双环境卡</h3>
+        <p><span class="recommendation">推荐</span> · 信息均衡、远距离易读，温湿度分组最明确。</p>
+      </div>
+    </div>
+
+    <div class="card" data-choice="b" onclick="toggleSelect(this)">
+      <div class="card-image">
+        <div class="rlcd-screen layout-b" role="img" aria-label="左侧为日期和大时钟，右侧竖排温度和湿度">
+          <div class="primary">
+            <div class="date">周五 · 7月10日</div>
+            <div class="clock">10:28</div>
+          </div>
+          <div class="rail">
+            <div class="sensor">
+              <div class="sensor-label">温度</div>
+              <div class="sensor-value">27.1<span class="degree">°C</span></div>
+            </div>
+            <div class="sensor">
+              <div class="sensor-label">湿度</div>
+              <div class="sensor-value">76<span class="degree">%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <h3>B · 左侧主时钟 + 右侧环境栏</h3>
+        <p>横屏利用率高、时钟最醒目，但整体更偏向左重右轻。</p>
+      </div>
+    </div>
+
+    <div class="card" data-choice="c" onclick="toggleSelect(this)">
+      <div class="card-image">
+        <div class="rlcd-screen layout-c" role="img" aria-label="无卡片边框的居中日期和时钟，下方温度湿度并排">
+          <div class="date">周五 · 7月10日</div>
+          <div class="clock">10:28</div>
+          <div class="sensor-row">
+            <div class="sensor">
+              <div class="sensor-label">温度</div>
+              <div class="sensor-value">27.1<span class="degree">°C</span></div>
+            </div>
+            <div class="sensor">
+              <div class="sensor-label">湿度</div>
+              <div class="sensor-value">76<span class="degree">%</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <h3>C · 无边框居中</h3>
+        <p>最克制、墨量最低，但信息分组较弱，对字距和基线更敏感。</p>
+      </div>
+    </div>
+  </div>
+</div>

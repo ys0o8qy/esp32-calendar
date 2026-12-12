@@ -46,11 +46,11 @@ peripherals:
     format: std-in
     config: *i2s0_config
 
-  # Power-amplifier enable — GPIO46, active HIGH
+  # Power-amplifier enable — GPIO46, active HIGH (kept LOW, no pull-up for battery life)
   - name: gpio_pa_control
     type: gpio
     role: io
     config:
       pin: 46
       mode: GPIO_MODE_OUTPUT
-      pull_up: true
+      pull_up: false

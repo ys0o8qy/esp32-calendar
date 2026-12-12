@@ -27,14 +27,11 @@ static calendar_model_t calendar_model_from_host_time(void)
 
     if (localtime_r(&now_time, &local_time) == NULL || local_time.tm_year + 1900 < 2024) {
         model.time_valid = false;
-        model.weekday_text = "待同步";
-        model.day_hint = "等待系统时间或RTC";
+        model.weekday_text = "";
         model.rtc_available = false;
         model.rtc_fallback_used = false;
         model.shtc3_available = false;
         model.indoor_valid = false;
-        model.wifi_configured = true;
-        model.wifi_connected = false;
         model.battery_valid = false;
         return model;
     }
@@ -46,19 +43,17 @@ static calendar_model_t calendar_model_from_host_time(void)
     model.minute = local_time.tm_min;
     model.time_valid = true;
     model.weekday_text = SIM_WEEKDAYS[local_time.tm_wday];
-    model.day_hint = "时间已同步 · 数据已更新";
     model.rtc_available = true;
     model.rtc_fallback_used = false;
     model.shtc3_available = true;
     model.indoor_valid = true;
-    model.wifi_configured = true;
-    model.wifi_connected = true;
     model.battery_valid = true;
-    model.temp_c = 26;
+    model.low_battery = false;
+    model.temp_tenths_c = 264;
     model.humidity_percent = 46;
     model.battery_percent = 82;
-    model.event_day_count = 1;
-    model.event_days[0] = model.day;
+    model.battery_mv = 3980;
+    model.status_notice = NULL;
     return model;
 }
 

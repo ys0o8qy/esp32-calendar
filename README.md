@@ -117,6 +117,25 @@ copies the base `fatfs_image/system/` tree, then overlays the selected board's
 `fatfs_image/` tree when present. The selected board path comes from generated
 board-manager code in `components/gen_bmgr_codes/CMakeLists.txt`.
 
+## Development SOP
+
+Repository work should follow:
+
+```text
+docs/workflows/development-sop.md
+```
+
+Battery Deep Sleep clock usage, sensor calibration, power budget, and Home
+Assistant BTHome BLE sync notes are documented in:
+
+```text
+docs/rlcd-battery-clock-guide.md
+```
+
+That SOP covers evidence-first triage, request classification, module
+boundaries, verification selection, RLCD render QA, final reporting, and
+publish/merge hygiene.
+
 ## Desktop LVGL Simulator
 
 The simulator remains independent from the ESP-Claw firmware project so UI
