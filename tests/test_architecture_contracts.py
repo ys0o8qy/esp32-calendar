@@ -20,16 +20,50 @@ class ArchitectureContractTests(unittest.TestCase):
         self.assertFalse((ROOT / "application/edge_agent/main/main.c").exists())
         self.assertFalse((ROOT / "application/edge_agent/CMakeLists.txt").exists())
 
-    def test_waveshare_rlcd_board_support_is_the_hardware_baseline(self):
+    def test_waveshare_rlcd_board_support_is_the_hardware_baseline_with_audio_skipped(self):
         board = FIRMWARE_ROOT / "boards/waveshare/waveshare_ESP32_S3_RLCD_4_2"
+        devices = (board / "board_devices.yaml").read_text(encoding="utf-8")
+        periphs = (board / "board_peripherals.yaml").read_text(encoding="utf-8")
+        setup = (board / "setup_device.c").read_text(encoding="utf-8")
+
         self.assertTrue(board.is_dir())
-        self.assertIn("display_lcd", (board / "board_devices.yaml").read_text(encoding="utf-8"))
-        self.assertIn("ES8311", (board / "board_devices.yaml").read_text(encoding="utf-8"))
-        self.assertIn("ES7210", (board / "board_devices.yaml").read_text(encoding="utf-8"))
-        self.assertIn("lcd_width: 400", (board / "board_devices.yaml").read_text(encoding="utf-8"))
-        self.assertIn("lcd_height: 300", (board / "board_devices.yaml").read_text(encoding="utf-8"))
-        self.assertIn("i2c_master", (board / "board_peripherals.yaml").read_text(encoding="utf-8"))
+        self.assertIn("display_lcd", devices)
+        self.assertIn("ES8311", devices)
+        self.assertIn("ES7210", devices)
+        self.assertEqual(devices.count("init_skip: true"), 2)
+        self.assertIn("lcd_width: 400", devices)
+        self.assertIn("lcd_height: 300", devices)
+        self.assertIn("i2c_master", periphs)
+        self.assertIn("pull_up: false", periphs)
         self.assertIn("CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT=y", (board / "sdkconfig.defaults.board").read_text(encoding="utf-8"))
+        self.assertIn("{0x39, {0x00}, 0, 0}", setup)
+        self.assertIn("deep_sleep_wake", setup)
+        self.assertIn("gpio_deep_sleep_hold_en()", setup)
+
+    def test_battery_power_defaults_use_controller_only_bthome_and_deep_sleep(self):
+        defaults = (FIRMWARE_ROOT / "sdkconfig.defaults").read_text(encoding="utf-8")
+        home = (CALENDAR_HOME / "src/calendar_home.c").read_text(encoding="utf-8")
+        main_source = (FIRMWARE_ROOT / "main/main.c").read_text(encoding="utf-8")
+        basic_page = (ROOT / "components/http_server/frontend_source/src/pages/BasicPage.tsx").read_text(encoding="utf-8")
+
+        self.assertIn("CONFIG_BT_ENABLED=y", defaults)
+        self.assertIn("CONFIG_BT_CONTROLLER_ONLY=y", defaults)
+        self.assertIn("CONFIG_BT_NIMBLE_ENABLED=n", defaults)
+        self.assertIn("CONFIG_BT_BLUEDROID_ENABLED=n", defaults)
+        self.assertIn("CONFIG_CALENDAR_HOME_ENABLE_BTHOME_BLE=y", defaults)
+        self.assertIn("CONFIG_CALENDAR_HOME_BTHOME_INTERVAL_MIN=5", defaults)
+        self.assertIn("CONFIG_APP_CLAW_ENABLE_EMOTE=n", defaults)
+        self.assertIn("CONFIG_PM_ENABLE=y", defaults)
+        self.assertIn("CONFIG_CALENDAR_HOME_DEEP_SLEEP=y", defaults)
+        self.assertIn("CONFIG_CALENDAR_HOME_ENABLE_BATTERY_ADC=y", defaults)
+        self.assertIn("LV_DISPLAY_RENDER_MODE_FULL", home)
+        self.assertNotIn("lv_tick_inc", home)
+        self.assertNotIn("vTaskDelay(pdMS_TO_TICKS(10))", home)
+        self.assertIn("calendar_home_broadcast_bthome", main_source)
+        self.assertIn("esp_deep_sleep_start()", main_source)
+        self.assertIn("esp_sleep_enable_ext0_wakeup", main_source)
+        self.assertIn("sensor_temp_offset", basic_page)
+        self.assertIn("sensor_humidity_offset", basic_page)
 
     def test_calendar_home_is_the_only_application_level_calendar_entry(self):
         header = (CALENDAR_HOME / "include/calendar_home.h").read_text(encoding="utf-8")
@@ -97,20 +131,10 @@ class ArchitectureContractTests(unittest.TestCase):
     def test_project_prefers_lvgl_widgets_before_custom_components(self):
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
         ui_source = (CALENDAR_HOME / "src/calendar_ui.c").read_text(encoding="utf-8")
-        model_header = (CALENDAR_HOME / "src/calendar_model.h").read_text(encoding="utf-8")
-        model_source = (CALENDAR_HOME / "src/calendar_model.c").read_text(encoding="utf-8")
-        sim_conf = (ROOT / "sim/lv_conf.h").read_text(encoding="utf-8")
-        defaults = (FIRMWARE_ROOT / "sdkconfig.defaults").read_text(encoding="utf-8")
 
         self.assertIn("Prefer existing LVGL widgets/components before custom UI components.", agents)
-        self.assertIn("lv_calendar_create", ui_source)
-        self.assertIn("lv_calendar_get_btnmatrix", ui_source)
-        self.assertNotIn("calendar_model_month_grid", model_header)
-        self.assertNotIn("calendar_model_month_grid", model_source)
-        self.assertIn("#define LV_USE_BTNMATRIX 1", sim_conf)
-        self.assertIn("#define LV_USE_CALENDAR 1", sim_conf)
-        self.assertIn("CONFIG_LV_USE_BTNMATRIX=y", defaults)
-        self.assertIn("CONFIG_LV_USE_CALENDAR=y", defaults)
+        self.assertIn("lv_label_create", ui_source)
+        self.assertIn("lv_obj_create", ui_source)
 
     def test_development_sop_is_linked_and_actionable(self):
         sop_path = ROOT / "docs/workflows/development-sop.md"
@@ -136,10 +160,12 @@ class ArchitectureContractTests(unittest.TestCase):
         component_cmake = (CALENDAR_HOME / "CMakeLists.txt").read_text(encoding="utf-8")
 
         self.assertIn("../components/calendar_home/src/calendar_ui.c", sim_cmake)
-        self.assertIn("../components/calendar_home/src/calendar_font_digits_48.c", sim_cmake)
-        self.assertIn("../components/calendar_home/src/calendar_font_digits_28.c", sim_cmake)
-        self.assertIn('"src/calendar_font_digits_48.c"', component_cmake)
-        self.assertIn('"src/calendar_font_digits_28.c"', component_cmake)
+        self.assertIn("../components/calendar_home/src/calendar_font_zh_20.c", sim_cmake)
+        self.assertIn("../components/calendar_home/src/calendar_font_digits_84.c", sim_cmake)
+        self.assertIn("../components/calendar_home/src/calendar_font_digits_36.c", sim_cmake)
+        self.assertIn('"src/calendar_font_zh_20.c"', component_cmake)
+        self.assertIn('"src/calendar_font_digits_84.c"', component_cmake)
+        self.assertIn('"src/calendar_font_digits_36.c"', component_cmake)
         self.assertIn("calendar_model_from_host_time", sim_source)
         self.assertIn("calendar_ui_update(&ui, &model);", sim_source)
         self.assertIn("scripts/check-render-png.py", render_script)

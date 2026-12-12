@@ -8,14 +8,46 @@ config CALENDAR_HOME_ENABLE_SHTC3
     bool "Enable SHTC3 indoor temperature and humidity"
     default y
 
+config CALENDAR_HOME_ENABLE_BATTERY_ADC
+    bool "Enable 18650 battery ADC reading on GPIO4 (ADC1_CH3)"
+    default y
+
+config CALENDAR_HOME_DEEP_SLEEP
+    bool "Enable ultra-low-power Deep Sleep between minute refreshes"
+    default y
+
 config CALENDAR_HOME_I2C_PORT
     int "Calendar sensor I2C port"
     default 0
     range 0 1
 
 config CALENDAR_HOME_REFRESH_MS
-    int "Calendar refresh interval in milliseconds"
-    default 1000
+    int "Calendar refresh interval in milliseconds (online mode)"
+    default 60000
     range 1000 3600000
+
+config CALENDAR_HOME_NTP_SYNC_INTERVAL_SEC
+    int "Periodic Wi-Fi NTP sync interval in seconds (deep sleep mode)"
+    default 86400
+    range 3600 604800
+
+config CALENDAR_HOME_CONFIG_TIMEOUT_SEC
+    int "Online config mode idle timeout in seconds before deep sleep"
+    default 180
+    range 30 3600
+
+config CALENDAR_HOME_ENABLE_BTHOME_BLE
+    bool "Enable BTHome v2 passive BLE broadcast to Home Assistant"
+    default y
+
+config CALENDAR_HOME_BTHOME_INTERVAL_MIN
+    int "BTHome v2 BLE broadcast interval in minutes"
+    default 5
+    range 1 60
+
+config CALENDAR_HOME_BTHOME_DURATION_MS
+    int "BTHome v2 BLE advertising burst duration in milliseconds"
+    default 320
+    range 100 2000
 
 endmenu

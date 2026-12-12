@@ -3,44 +3,40 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define CALENDAR_MAX_EVENTS 8
-
-typedef enum {
-    CALENDAR_ASSISTANT_IDLE = 0,
-    CALENDAR_ASSISTANT_LISTENING,
-    CALENDAR_ASSISTANT_THINKING,
-    CALENDAR_ASSISTANT_SPEAKING,
-    CALENDAR_ASSISTANT_DONE,
-    CALENDAR_ASSISTANT_ERROR,
-} calendar_assistant_state_t;
-
 typedef struct {
     int year;
     int month;
     int day;
     int hour;
     int minute;
+    int temp_tenths_c;
+    int humidity_percent;
+    int battery_percent;
+    int battery_mv;
     bool time_valid;
     bool rtc_available;
     bool rtc_fallback_used;
     bool shtc3_available;
     bool indoor_valid;
+    bool battery_valid;
+    bool low_battery;
     bool wifi_configured;
     bool wifi_connected;
-    bool battery_valid;
-    bool mic_muted;
-    calendar_assistant_state_t assistant_state;
-    const char *assistant_detail;
     const char *weekday_text;
-    const char *day_hint;
-    int temp_c;
-    int humidity_percent;
-    int battery_percent;
-    int event_days[CALENDAR_MAX_EVENTS];
-    size_t event_day_count;
+    const char *status_notice;
 } calendar_model_t;
 
 calendar_model_t calendar_model_sample(void);
+bool calendar_model_format_lunar(int year, int month, int day, char *buffer, size_t buffer_size);
+void calendar_model_format_temp(const calendar_model_t *model, char *buffer, size_t buffer_size);
+void calendar_model_format_humidity(const calendar_model_t *model, char *buffer, size_t buffer_size);
 void calendar_model_status_text(const calendar_model_t *model, char *buffer, size_t buffer_size);
-const char *calendar_model_assistant_state_text(calendar_assistant_state_t state);
-int calendar_model_iso_week(int year, int month, int day);
+int calendar_model_battery_percent_from_mv(int mv);
+bool calendar_model_parse_temp_offset_tenths(const char *text, int *out_tenths);
+bool calendar_model_parse_humidity_offset(const char *text, int *out_offset);
+void calendar_model_apply_sensor_calibration(float raw_temp_c,
+                                             float raw_humidity_percent,
+                                             int temp_offset_tenths,
+                                             int humidity_offset_percent,
+                                             int *out_temp_tenths_c,
+                                             int *out_humidity_percent);

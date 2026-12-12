@@ -51,6 +51,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -133,7 +134,7 @@ static const rlcd_init_cmd_t s_rlcd_init_cmds[] = {
     {0x2B, {0x00, 0xC7}, 2, 0}, /* Page Address Set */
     {0x35, {0x00}, 1, 0},       /* Tearing Effect Line On */
     {0xD0, {0xFF}, 1, 0},
-    {0x38, {0x00}, 0, 0}, /* Exit Idle Mode */
+    {0x39, {0x00}, 0, 0}, /* Enter Low Power Mode (1 Hz refresh) */
     {0x29, {0x00}, 0, 0}, /* Display On */
 };
 
@@ -155,6 +156,10 @@ static esp_err_t rlcd_flush_frame(rlcd_panel_t *rlcd)
     ret = esp_lcd_panel_io_tx_color(rlcd->io, 0x2C, rlcd->frame_buf,
                                     RLCD_FRAME_BUF_BYTES);
     ESP_RETURN_ON_ERROR(ret, TAG, "frame flush failed");
+
+    /* Keep ST7305 in Low Power Mode (1 Hz static hold) */
+    ret = esp_lcd_panel_io_tx_param(rlcd->io, 0x39, NULL, 0);
+    ESP_RETURN_ON_ERROR(ret, TAG, "LPM command failed");
 
     return ESP_OK;
 }
@@ -338,8 +343,28 @@ static esp_err_t rlcd_panel_disp_on_off(esp_lcd_panel_t *p, bool on)
 }
 static esp_err_t rlcd_panel_disp_sleep(esp_lcd_panel_t *p, bool sleep)
 {
-    (void)p;
-    (void)sleep;
+    rlcd_panel_t *rlcd = (rlcd_panel_t *)p;
+    if (rlcd == NULL || rlcd->io == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (sleep)
+    {
+        /* Keep image visible in ST7305 LPM and hold RST/CS HIGH across deep sleep */
+        (void)esp_lcd_panel_io_tx_param(rlcd->io, 0x39, NULL, 0);
+        gpio_set_level(rlcd->rst_gpio, 1);
+        gpio_hold_en(rlcd->rst_gpio);
+        gpio_set_direction(RLCD_CS_GPIO, GPIO_MODE_OUTPUT);
+        gpio_set_level(RLCD_CS_GPIO, 1);
+        gpio_hold_en(RLCD_CS_GPIO);
+        gpio_deep_sleep_hold_en();
+    }
+    else
+    {
+        gpio_hold_dis(rlcd->rst_gpio);
+        gpio_hold_dis(RLCD_CS_GPIO);
+    }
     return ESP_OK;
 }
 
@@ -395,6 +420,7 @@ static int display_lcd_init(void *config, int cfg_size, void **device_handle)
                         "frame-buffer alloc failed");
 
     /* ── 2. Configure RST GPIO ────────────────────────────────────────── */
+    const bool deep_sleep_wake = (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED);
     gpio_config_t rst_cfg = {
         .pin_bit_mask = BIT64(RLCD_RST_GPIO),
         .mode = GPIO_MODE_OUTPUT,
@@ -402,8 +428,14 @@ static int display_lcd_init(void *config, int cfg_size, void **device_handle)
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
+    gpio_set_level(RLCD_RST_GPIO, 1);
     ret = gpio_config(&rst_cfg);
     ESP_GOTO_ON_ERROR(ret, err_free_fb, TAG, "RST GPIO config failed");
+    if (deep_sleep_wake)
+    {
+        gpio_hold_dis(RLCD_RST_GPIO);
+        gpio_hold_dis(RLCD_CS_GPIO);
+    }
 
     /* ── 3. Initialise SPI bus ────────────────────────────────────────── */
     spi_bus_config_t bus_cfg = {
@@ -452,12 +484,20 @@ static int display_lcd_init(void *config, int cfg_size, void **device_handle)
     rlcd->base.disp_on_off = rlcd_panel_disp_on_off;
     rlcd->base.disp_sleep = rlcd_panel_disp_sleep;
 
-    /* ── 6. Reset and initialise the panel ───────────────────────────── */
-    ret = esp_lcd_panel_reset(&rlcd->base);
-    ESP_GOTO_ON_ERROR(ret, err_free_panel, TAG, "panel reset failed");
+    /* ── 6. Reset and initialise the panel (skip on deep-sleep wakeup to avoid flash) */
+    if (!deep_sleep_wake)
+    {
+        ret = esp_lcd_panel_reset(&rlcd->base);
+        ESP_GOTO_ON_ERROR(ret, err_free_panel, TAG, "panel reset failed");
 
-    ret = esp_lcd_panel_init(&rlcd->base);
-    ESP_GOTO_ON_ERROR(ret, err_free_panel, TAG, "panel init failed");
+        ret = esp_lcd_panel_init(&rlcd->base);
+        ESP_GOTO_ON_ERROR(ret, err_free_panel, TAG, "panel init failed");
+    }
+    else
+    {
+        memset(rlcd->frame_buf, 0xFF, RLCD_FRAME_BUF_BYTES);
+        ESP_LOGI(TAG, "RLCD-4.2 fast resume from deep sleep (no reset)");
+    }
 
     /* ── 7. Register with esp_board_manager ──────────────────────────── */
     s_lcd_handles.io_handle = io_handle;

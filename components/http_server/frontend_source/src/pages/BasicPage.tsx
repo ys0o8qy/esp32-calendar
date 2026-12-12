@@ -19,19 +19,23 @@ type BasicForm = {
   ap_password: string;
   ap_behavior: string;
   time_timezone: string;
+  sensor_temp_offset: string;
+  sensor_humidity_offset: string;
 };
 
 export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) => {
   const tab = createConfigTab<BasicForm>({
     tab: 'basic',
-    groups: ['wifi', 'time'],
+    groups: ['wifi', 'time', 'sensor'],
     toForm: (config: Partial<AppConfig>) => ({
       wifi_ssid: config.wifi_ssid ?? '',
       wifi_password: config.wifi_password ?? '',
       ap_ssid: config.ap_ssid ?? '',
       ap_password: config.ap_password ?? '',
-      ap_behavior: config.ap_behavior ?? 'keep',
+      ap_behavior: config.ap_behavior ?? 'close_on_sta',
       time_timezone: config.time_timezone ?? '',
+      sensor_temp_offset: config.sensor_temp_offset ?? '0.0',
+      sensor_humidity_offset: config.sensor_humidity_offset ?? '0',
     }),
     fromForm: (form) => ({
       wifi_ssid: form.wifi_ssid.trim(),
@@ -40,6 +44,8 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       ap_password: form.ap_password,
       ap_behavior: form.ap_behavior,
       time_timezone: form.time_timezone.trim(),
+      sensor_temp_offset: form.sensor_temp_offset.trim() || '0.0',
+      sensor_humidity_offset: form.sensor_humidity_offset.trim() || '0',
     }),
   });
   const [validationError, setValidationError] = createSignal<string | null>(null);
@@ -50,6 +56,8 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
     void tab.form.wifi_password;
     void tab.form.ap_ssid;
     void tab.form.ap_password;
+    void tab.form.sensor_temp_offset;
+    void tab.form.sensor_humidity_offset;
     setValidationError(null);
   });
 
@@ -74,6 +82,30 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
 
     if (apPassword.length > 0 && apPassword.length < 8) {
       const message = t('apValidationPasswordLength') as string;
+      setValidationError(message);
+      pushToast(message, 'error', 5000);
+      return;
+    }
+
+    const tempOffsetStr = tab.form.sensor_temp_offset.trim() || '0.0';
+    const tempOffsetVal = Number(tempOffsetStr);
+    if (!Number.isFinite(tempOffsetVal) || tempOffsetVal < -10 || tempOffsetVal > 10) {
+      const message = t('sensorValidationTempOffset') as string;
+      setValidationError(message);
+      pushToast(message, 'error', 5000);
+      return;
+    }
+
+    const humOffsetStr = tab.form.sensor_humidity_offset.trim() || '0';
+    if (!/^[+-]?\d+$/.test(humOffsetStr)) {
+      const message = t('sensorValidationHumidityOffset') as string;
+      setValidationError(message);
+      pushToast(message, 'error', 5000);
+      return;
+    }
+    const humOffsetVal = Number(humOffsetStr);
+    if (humOffsetVal < -25 || humOffsetVal > 25) {
+      const message = t('sensorValidationHumidityOffset') as string;
       setValidationError(message);
       pushToast(message, 'error', 5000);
       return;
@@ -156,6 +188,24 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               <option value="keep">{t('apBehaviorKeep') as string}</option>
               <option value="close_on_sta">{t('apBehaviorCloseOnSta') as string}</option>
             </SelectInput>
+          </div>
+        </StaticConfigBlock>
+        <StaticConfigBlock title={t('sectionSensor') as string}>
+          <div class="grid gap-3 sm:grid-cols-2 pt-2">
+            <TextInput
+              label={t('sensorTempOffset')}
+              placeholder="0.0"
+              hint={t('sensorTempOffsetHint') as string}
+              value={tab.form.sensor_temp_offset}
+              onInput={(event) => tab.setForm('sensor_temp_offset', event.currentTarget.value)}
+            />
+            <TextInput
+              label={t('sensorHumidityOffset')}
+              placeholder="0"
+              hint={t('sensorHumidityOffsetHint') as string}
+              value={tab.form.sensor_humidity_offset}
+              onInput={(event) => tab.setForm('sensor_humidity_offset', event.currentTarget.value)}
+            />
           </div>
         </StaticConfigBlock>
         <CollapsibleConfigBlock title={t('sectionAdvanced') as string} defaultOpen={false}>

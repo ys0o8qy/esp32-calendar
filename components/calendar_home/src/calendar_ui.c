@@ -2,13 +2,24 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "calendar_font_zh.h"
 #include "calendar_theme.h"
 
+#define CALENDAR_SCREEN_W      400
+#define CALENDAR_SCREEN_H      300
+#define CALENDAR_MARGIN_X      16
+#define CALENDAR_CONTENT_W     (CALENDAR_SCREEN_W - 2 * CALENDAR_MARGIN_X)
+
+#define CALENDAR_BAT_BODY_X    338
+#define CALENDAR_BAT_BODY_Y    14
+#define CALENDAR_BAT_BODY_W    20
+#define CALENDAR_BAT_BODY_H    10
+#define CALENDAR_BAT_FILL_MAXW 16
+
 static calendar_theme_t g_theme;
 static bool g_theme_initialized;
-static lv_calendar_date_t g_highlighted_dates[CALENDAR_MAX_EVENTS];
 
 static void ensure_theme(void)
 {
@@ -27,265 +38,268 @@ static void load_screen(lv_obj_t *screen)
 #endif
 }
 
-static lv_obj_t *make_label(lv_obj_t *parent, const char *text, int x, int y)
+static void set_flag_hidden(lv_obj_t *obj, bool hidden)
+{
+    if (hidden) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void update_label_if_changed(lv_obj_t *label, char *cache, size_t cache_size, const char *text)
+{
+    if (text == NULL) {
+        text = "";
+    }
+    if (strcmp(cache, text) == 0) {
+        return;
+    }
+    snprintf(cache, cache_size, "%s", text);
+    lv_label_set_text(label, cache);
+}
+
+static lv_obj_t *create_label_box(lv_obj_t *parent,
+                                  int x,
+                                  int y,
+                                  int w,
+                                  int h,
+                                  lv_text_align_t align,
+                                  const lv_font_t *font)
 {
     lv_obj_t *label = lv_label_create(parent);
-    lv_label_set_text(label, text);
     lv_obj_set_pos(label, x, y);
-    return label;
-}
-
-static lv_obj_t *make_label_box(lv_obj_t *parent, const char *text, int x, int y, int w, int h)
-{
-    lv_obj_t *label = make_label(parent, text, x, y);
     lv_obj_set_size(label, w, h);
     lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(label, align, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(0x171717), 0);
+    if (font != NULL) {
+        lv_obj_set_style_text_font(label, font, 0);
+    }
+    lv_label_set_text(label, "");
     return label;
 }
 
-static lv_obj_t *make_panel(lv_obj_t *parent, int x, int y, int w, int h)
-{
-    lv_obj_t *panel = lv_obj_create(parent);
-    lv_obj_remove_style_all(panel);
-    lv_obj_add_style(panel, &g_theme.panel, 0);
-    lv_obj_set_pos(panel, x, y);
-    lv_obj_set_size(panel, w, h);
-    return panel;
-}
-
-static uint16_t collect_highlighted_dates(const calendar_model_t *model)
-{
-    size_t count = model->event_day_count;
-    if (count > CALENDAR_MAX_EVENTS) {
-        count = CALENDAR_MAX_EVENTS;
-    }
-
-    uint16_t date_count = 0;
-    for (size_t i = 0; i < count; i++) {
-        int day = model->event_days[i];
-        if (day < 1 || day > 31) {
-            continue;
-        }
-        g_highlighted_dates[date_count].year = (uint16_t)model->year;
-        g_highlighted_dates[date_count].month = (int8_t)model->month;
-        g_highlighted_dates[date_count].day = (int8_t)day;
-        date_count++;
-    }
-    return date_count;
-}
-
-static void style_compact_calendar_button_matrix(lv_obj_t *button_matrix)
-{
-    lv_obj_remove_style_all(button_matrix);
-    lv_obj_set_size(button_matrix, 168, 82);
-    lv_obj_set_style_bg_opa(button_matrix, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(button_matrix, 0, 0);
-    lv_obj_set_style_pad_all(button_matrix, 0, 0);
-    lv_obj_set_style_pad_row(button_matrix, 0, 0);
-    lv_obj_set_style_pad_column(button_matrix, 2, 0);
-    lv_obj_set_style_text_font(button_matrix, &calendar_font_zh_16, 0);
-    lv_obj_set_style_text_color(button_matrix, lv_color_hex(0x171717), LV_PART_ITEMS);
-    lv_obj_set_style_text_color(button_matrix, lv_color_hex(0xffffff), LV_PART_ITEMS | LV_STATE_DISABLED);
-    lv_obj_set_style_bg_opa(button_matrix, LV_OPA_TRANSP, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(button_matrix, lv_color_hex(0x171717), LV_PART_ITEMS);
-    lv_obj_set_style_border_width(button_matrix, 1, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_border_opa(button_matrix, LV_OPA_COVER, LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_radius(button_matrix, 3, LV_PART_ITEMS);
-}
-
-static bool assistant_state_is_active(calendar_assistant_state_t state)
-{
-    return state == CALENDAR_ASSISTANT_LISTENING ||
-           state == CALENDAR_ASSISTANT_THINKING ||
-           state == CALENDAR_ASSISTANT_SPEAKING;
-}
-
-static void add_assistant_card(lv_obj_t *parent, const calendar_model_t *model)
-{
-    lv_obj_t *card = make_panel(parent, 18, 132, 164, 36);
-    lv_obj_set_style_pad_all(card, 0, 0);
-
-    bool active = assistant_state_is_active(model->assistant_state) || model->mic_muted;
-    if (active) {
-        lv_obj_set_style_bg_color(card, lv_color_hex(0x171717), 0);
-        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-        lv_obj_set_style_text_color(card, lv_color_hex(0xffffff), 0);
-    }
-
-    const char *state_text = model->mic_muted
-                                 ? "麦克风关闭"
-                                 : calendar_model_assistant_state_text(model->assistant_state);
-    lv_obj_t *state = make_label_box(card, state_text, 8, 7, 64, 20);
-    if (!active) {
-        lv_obj_add_style(state, &g_theme.muted, 0);
-    }
-
-    const char *detail_text = model->assistant_detail != NULL && model->assistant_detail[0] != '\0'
-                                  ? model->assistant_detail
-                                  : "语音待命";
-    lv_obj_t *detail = make_label_box(card, detail_text, 76, 7, 78, 20);
-    if (!active) {
-        lv_obj_add_style(detail, &g_theme.muted, 0);
-    }
-}
-
-static void add_status_bar(lv_obj_t *parent, const calendar_model_t *model)
-{
-    char text[128];
-    calendar_model_status_text(model, text, sizeof(text));
-
-    lv_obj_t *bar = lv_obj_create(parent);
-    lv_obj_remove_style_all(bar);
-    lv_obj_set_pos(bar, 10, 258);
-    lv_obj_set_size(bar, 380, 34);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(bar, lv_color_hex(0x171717), 0);
-    lv_obj_set_style_border_width(bar, 1, 0);
-    lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_TOP, 0);
-    lv_obj_set_style_pad_all(bar, 0, 0);
-
-    lv_obj_t *label = make_label_box(bar, text, 8, 7, 364, 20);
-    lv_obj_add_style(label, &g_theme.muted, 0);
-}
-
-static void add_top_status(lv_obj_t *parent, const calendar_model_t *model)
-{
-    char text[32];
-
-    snprintf(
-        text,
-        sizeof(text),
-        "WiFi %s",
-        model->wifi_connected ? "已连接" : (model->wifi_configured ? "未连接" : "未配置"));
-    lv_obj_t *wifi = make_label_box(parent, text, 10, 8, 150, 22);
-    lv_obj_add_style(wifi, &g_theme.muted, 0);
-
-    const char *battery_format = model->battery_valid ? "电量 %d%%" : "电量 --";
-    if (model->battery_valid) {
-        snprintf(text, sizeof(text), battery_format, model->battery_percent);
-    } else {
-        snprintf(text, sizeof(text), "%s", battery_format);
-    }
-    lv_obj_t *battery = make_label_box(parent, text, 288, 8, 92, 22);
-    lv_obj_add_style(battery, &g_theme.muted, 0);
-}
-
-static void add_sensor_tile(lv_obj_t *parent, int x, int y, const char *label_text, const char *value_text)
-{
-    lv_obj_t *panel = make_panel(parent, x, y, 76, 76);
-
-    lv_obj_t *label = make_label_box(panel, label_text, 8, 7, 60, 18);
-    lv_obj_add_style(label, &g_theme.muted, 0);
-
-    lv_obj_t *value = make_label_box(panel, value_text, 8, 34, 60, 30);
-    lv_obj_set_style_text_font(value, &calendar_font_digits_28, 0);
-}
-
-static void add_sensor_tiles(lv_obj_t *parent, const calendar_model_t *model)
-{
-    char temp_text[16];
-    char humidity_text[16];
-
-    if (model->indoor_valid) {
-        snprintf(temp_text, sizeof(temp_text), "%d°C", model->temp_c);
-        snprintf(humidity_text, sizeof(humidity_text), "%d%%", model->humidity_percent);
-    } else {
-        snprintf(temp_text, sizeof(temp_text), "--°C");
-        snprintf(humidity_text, sizeof(humidity_text), "--%%");
-    }
-
-    add_sensor_tile(parent, 18, 172, "温度", temp_text);
-    add_sensor_tile(parent, 102, 172, "湿度", humidity_text);
-}
-
-static void add_blank_row(lv_obj_t *parent, int x, int y, int w)
+static lv_obj_t *create_divider(lv_obj_t *parent, int x, int y, int w, int h)
 {
     lv_obj_t *line = lv_obj_create(parent);
     lv_obj_remove_style_all(line);
+    lv_obj_add_style(line, &g_theme.divider, 0);
     lv_obj_set_pos(line, x, y);
-    lv_obj_set_size(line, w, 1);
-    lv_obj_set_style_bg_color(line, lv_color_hex(0x171717), 0);
-    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_set_size(line, w, h);
+    return line;
 }
 
-static void add_todo_placeholder(lv_obj_t *panel)
+static void create_battery_indicator(calendar_ui_t *ui)
 {
-    make_label_box(panel, "待办", 8, 6, 56, 20);
-    add_blank_row(panel, 8, 34, 168);
-    add_blank_row(panel, 8, 56, 168);
-    add_blank_row(panel, 8, 78, 168);
+    ui->battery_body = lv_obj_create(ui->screen);
+    lv_obj_remove_style_all(ui->battery_body);
+    lv_obj_set_pos(ui->battery_body, CALENDAR_BAT_BODY_X, CALENDAR_BAT_BODY_Y);
+    lv_obj_set_size(ui->battery_body, CALENDAR_BAT_BODY_W, CALENDAR_BAT_BODY_H);
+    lv_obj_set_style_bg_color(ui->battery_body, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_bg_opa(ui->battery_body, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(ui->battery_body, lv_color_hex(0x171717), 0);
+    lv_obj_set_style_border_width(ui->battery_body, 1, 0);
+    lv_obj_set_style_radius(ui->battery_body, 1, 0);
+    lv_obj_set_style_pad_all(ui->battery_body, 0, 0);
+
+    ui->battery_fill = lv_obj_create(ui->battery_body);
+    lv_obj_remove_style_all(ui->battery_fill);
+    lv_obj_set_pos(ui->battery_fill, 1, 1);
+    lv_obj_set_size(ui->battery_fill, 0, CALENDAR_BAT_BODY_H - 4);
+    lv_obj_set_style_bg_color(ui->battery_fill, lv_color_hex(0x171717), 0);
+    lv_obj_set_style_bg_opa(ui->battery_fill, LV_OPA_COVER, 0);
+
+    ui->battery_cap = lv_obj_create(ui->screen);
+    lv_obj_remove_style_all(ui->battery_cap);
+    lv_obj_set_pos(ui->battery_cap, CALENDAR_BAT_BODY_X + CALENDAR_BAT_BODY_W, CALENDAR_BAT_BODY_Y + 3);
+    lv_obj_set_size(ui->battery_cap, 2, 4);
+    lv_obj_set_style_bg_color(ui->battery_cap, lv_color_hex(0x171717), 0);
+    lv_obj_set_style_bg_opa(ui->battery_cap, LV_OPA_COVER, 0);
+
+    ui->battery_label = create_label_box(ui->screen,
+                                         CALENDAR_BAT_BODY_X + CALENDAR_BAT_BODY_W + 4,
+                                         13,
+                                         22,
+                                         14,
+                                         LV_TEXT_ALIGN_RIGHT,
+                                         &calendar_font_zh_16);
 }
 
-static void add_compact_month_calendar(lv_obj_t *panel, const calendar_model_t *model)
+static void update_battery_indicator(calendar_ui_t *ui, const calendar_model_t *model)
 {
-    static const char *weekdays[] = {"一", "二", "三", "四", "五", "六", "日"};
-    char text[24];
+    char bat_text[16];
+    int fill_w = 0;
 
-    if (!model->time_valid) {
-        lv_obj_t *source = make_label_box(panel, "等待同步", 8, 104, 120, 22);
-        lv_obj_add_style(source, &g_theme.muted, 0);
-        return;
+    if (model->battery_valid) {
+        int pct = model->battery_percent;
+        if (pct < 0) {
+            pct = 0;
+        } else if (pct > 100) {
+            pct = 100;
+        }
+        snprintf(bat_text, sizeof(bat_text), "%d%%", pct);
+        fill_w = (pct * CALENDAR_BAT_FILL_MAXW + 50) / 100;
+        if (pct > 0 && fill_w < 2) {
+            fill_w = 2;
+        }
+    } else {
+        snprintf(bat_text, sizeof(bat_text), "--%%");
+        fill_w = 0;
     }
 
-    snprintf(text, sizeof(text), "%d年%d月", model->year, model->month);
-    make_label_box(panel, text, 8, 90, 112, 22);
-    snprintf(text, sizeof(text), "%d周", calendar_model_iso_week(model->year, model->month, model->day));
-    lv_obj_t *week = make_label_box(panel, text, 134, 90, 42, 22);
-    lv_obj_add_style(week, &g_theme.muted, 0);
-
-    lv_obj_t *calendar = lv_calendar_create(panel);
-    lv_obj_remove_style_all(calendar);
-    lv_obj_set_pos(calendar, 8, 112);
-    lv_obj_set_size(calendar, 168, 84);
-    lv_calendar_set_day_names(calendar, weekdays);
-    lv_calendar_set_showed_date(calendar, (uint32_t)model->year, (uint32_t)model->month);
-    lv_calendar_set_today_date(calendar, (uint32_t)model->year, (uint32_t)model->month, (uint32_t)model->day);
-    lv_calendar_set_highlighted_dates(calendar, g_highlighted_dates, collect_highlighted_dates(model));
-
-    lv_obj_t *button_matrix = lv_calendar_get_btnmatrix(calendar);
-    style_compact_calendar_button_matrix(button_matrix);
-}
-
-static void add_month_calendar(lv_obj_t *parent, const calendar_model_t *model)
-{
-    lv_obj_t *panel = make_panel(parent, 198, 44, 184, 204);
-    add_todo_placeholder(panel);
-    add_compact_month_calendar(panel, model);
+    if (fill_w != ui->last_battery_fill_w) {
+        ui->last_battery_fill_w = fill_w;
+        lv_obj_set_width(ui->battery_fill, fill_w);
+    }
+    update_label_if_changed(ui->battery_label, ui->last_battery, sizeof(ui->last_battery), bat_text);
 }
 
 void calendar_ui_update(calendar_ui_t *ui, const calendar_model_t *model)
 {
-    char text[96];
+    if (ui == NULL || !ui->initialized || model == NULL) {
+        return;
+    }
 
-    lv_obj_clean(ui->screen);
-    add_top_status(ui->screen, model);
+    char meta_text[64];
+    char date_text[64];
+    char time_text[16];
+    char temp_text[24];
+    char hum_text[16];
+    char notice_text[128];
 
     if (model->time_valid) {
-        snprintf(text, sizeof(text), "%s  %d月%d日", model->weekday_text, model->month, model->day);
+        char lunar_text[32];
+        if (calendar_model_format_lunar(model->year, model->month, model->day, lunar_text, sizeof(lunar_text))) {
+            snprintf(meta_text, sizeof(meta_text), "%d年 · 农历%s", model->year, lunar_text);
+        } else {
+            snprintf(meta_text, sizeof(meta_text), "%d年", model->year);
+        }
+        snprintf(date_text,
+                 sizeof(date_text),
+                 "%d月%d日  %s",
+                 model->month,
+                 model->day,
+                 model->weekday_text != NULL ? model->weekday_text : "");
+        snprintf(time_text, sizeof(time_text), "%02d:%02d", model->hour, model->minute);
     } else {
-        snprintf(text, sizeof(text), "等待时间同步");
+        snprintf(meta_text, sizeof(meta_text), "待校时");
+        snprintf(date_text, sizeof(date_text), "等待时间同步");
+        snprintf(time_text, sizeof(time_text), "--:--");
     }
-    make_label(ui->screen, text, 18, 45);
 
-    snprintf(text, sizeof(text), model->time_valid ? "%02d:%02d" : "--:--", model->hour, model->minute);
-    lv_obj_t *time = make_label(ui->screen, text, 18, 78);
-    lv_obj_set_style_text_font(time, &calendar_font_digits_48, 0);
+    calendar_model_format_temp(model, temp_text, sizeof(temp_text));
+    calendar_model_format_humidity(model, hum_text, sizeof(hum_text));
+    calendar_model_status_text(model, notice_text, sizeof(notice_text));
 
-    add_assistant_card(ui->screen, model);
+    update_label_if_changed(ui->meta_label, ui->last_meta, sizeof(ui->last_meta), meta_text);
+    update_battery_indicator(ui, model);
+    update_label_if_changed(ui->date_label, ui->last_date, sizeof(ui->last_date), date_text);
+    update_label_if_changed(ui->time_label, ui->last_time, sizeof(ui->last_time), time_text);
+    update_label_if_changed(ui->temp_value, ui->last_temp, sizeof(ui->last_temp), temp_text);
+    update_label_if_changed(ui->hum_value, ui->last_hum, sizeof(ui->last_hum), hum_text);
 
-    add_sensor_tiles(ui->screen, model);
-    add_month_calendar(ui->screen, model);
-    add_status_bar(ui->screen, model);
+    bool has_notice = notice_text[0] != '\0';
+    set_flag_hidden(ui->notice_label, !has_notice);
+    if (has_notice) {
+        update_label_if_changed(ui->notice_label, ui->last_notice, sizeof(ui->last_notice), notice_text);
+    } else {
+        ui->last_notice[0] = '\0';
+    }
 }
 
 void calendar_ui_create(calendar_ui_t *ui, const calendar_model_t *model)
 {
+    if (ui == NULL) {
+        return;
+    }
+
     ensure_theme();
+    memset(ui, 0, sizeof(*ui));
+    ui->last_battery_fill_w = -1;
+
     ui->screen = lv_obj_create(NULL);
     lv_obj_remove_style_all(ui->screen);
     lv_obj_add_style(ui->screen, &g_theme.screen, 0);
-    lv_obj_set_size(ui->screen, 400, 300);
+    lv_obj_set_size(ui->screen, CALENDAR_SCREEN_W, CALENDAR_SCREEN_H);
+
+    /* Top bar: year + lunar on left, battery icon + percent on right */
+    ui->meta_label = create_label_box(ui->screen,
+                                      CALENDAR_MARGIN_X,
+                                      13,
+                                      296,
+                                      16,
+                                      LV_TEXT_ALIGN_LEFT,
+                                      &calendar_font_zh_16);
+    create_battery_indicator(ui);
+
+    /* Centered primary date & weekday */
+    ui->date_label = create_label_box(ui->screen,
+                                      CALENDAR_MARGIN_X,
+                                      42,
+                                      CALENDAR_CONTENT_W,
+                                      26,
+                                      LV_TEXT_ALIGN_CENTER,
+                                      &calendar_font_zh_20);
+
+    /* Centered hero clock (HH:MM) */
+    ui->time_label = create_label_box(ui->screen,
+                                      CALENDAR_MARGIN_X,
+                                      82,
+                                      CALENDAR_CONTENT_W,
+                                      86,
+                                      LV_TEXT_ALIGN_CENTER,
+                                      &calendar_font_digits_84);
+
+    /* Clean horizontal & vertical hairline dividers */
+    ui->divider_h = create_divider(ui->screen, 24, 180, CALENDAR_SCREEN_W - 48, 1);
+    ui->divider_v = create_divider(ui->screen, CALENDAR_SCREEN_W / 2, 194, 1, 68);
+
+    /* Left sensor column: Temperature (0.1°C) */
+    ui->temp_title = create_label_box(ui->screen,
+                                      CALENDAR_MARGIN_X,
+                                      194,
+                                      180,
+                                      16,
+                                      LV_TEXT_ALIGN_CENTER,
+                                      &calendar_font_zh_16);
+    lv_label_set_text(ui->temp_title, "温度");
+    ui->temp_value = create_label_box(ui->screen,
+                                      CALENDAR_MARGIN_X,
+                                      220,
+                                      180,
+                                      40,
+                                      LV_TEXT_ALIGN_CENTER,
+                                      &calendar_font_digits_36);
+
+    /* Right sensor column: Humidity (%) */
+    ui->hum_title = create_label_box(ui->screen,
+                                     204,
+                                     194,
+                                     180,
+                                     16,
+                                     LV_TEXT_ALIGN_CENTER,
+                                     &calendar_font_zh_16);
+    lv_label_set_text(ui->hum_title, "湿度");
+    ui->hum_value = create_label_box(ui->screen,
+                                     204,
+                                     220,
+                                     180,
+                                     40,
+                                     LV_TEXT_ALIGN_CENTER,
+                                     &calendar_font_digits_36);
+
+    /* Conditional bottom notice row (hidden when everything is normal) */
+    ui->notice_label = create_label_box(ui->screen,
+                                        CALENDAR_MARGIN_X,
+                                        276,
+                                        CALENDAR_CONTENT_W,
+                                        16,
+                                        LV_TEXT_ALIGN_CENTER,
+                                        &calendar_font_zh_16);
+    set_flag_hidden(ui->notice_label, true);
+
+    ui->initialized = true;
     calendar_ui_update(ui, model);
     load_screen(ui->screen);
 }

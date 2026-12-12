@@ -8,6 +8,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 add_executable(test_calendar_model
     test_calendar_model.c
     ../components/calendar_home/src/calendar_model.c
+    ../components/calendar_home/src/calendar_bthome.c
     test_png_writer.c
     ../sim/png_writer.c
 )

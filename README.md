@@ -125,6 +125,13 @@ Repository work should follow:
 docs/workflows/development-sop.md
 ```
 
+Battery Deep Sleep clock usage, sensor calibration, power budget, and Home
+Assistant BTHome BLE sync notes are documented in:
+
+```text
+docs/rlcd-battery-clock-guide.md
+```
+
 That SOP covers evidence-first triage, request classification, module
 boundaries, verification selection, RLCD render QA, final reporting, and
 publish/merge hygiene.

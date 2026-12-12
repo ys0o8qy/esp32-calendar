@@ -2,21 +2,25 @@ idf_component_register(
     SRCS
         "src/calendar_home.c"
         "src/calendar_board_data.c"
+        "src/calendar_bthome.c"
+        "src/calendar_bthome_ble.c"
         "src/calendar_model.c"
         "src/calendar_ui.c"
         "src/calendar_theme.c"
         "src/calendar_font_zh.c"
-        "src/calendar_font_fusion_28.c"
-        "src/calendar_font_fusion_48.c"
-        "src/calendar_font_digits_28.c"
-        "src/calendar_font_digits_48.c"
+        "src/calendar_font_zh_20.c"
+        "src/calendar_font_digits_84.c"
+        "src/calendar_font_digits_36.c"
     INCLUDE_DIRS
         "include"
         "src"
     REQUIRES
-        esp_timer
+        bt
+        esp_adc
+        esp_driver_gpio
         esp_driver_i2c
         esp_lcd
+        esp_timer
         esp_board_manager
         display_arbiter
         lua_module_lvgl

@@ -14,6 +14,7 @@ SOURCE_PATHS = [
     CALENDAR_HOME_SRC / "calendar_model.c",
     CALENDAR_HOME_SRC / "calendar_board_data.c",
     CALENDAR_HOME_SRC / "calendar_home.c",
+    ROOT / "main/main.c",
     ROOT / "sim/main_sdl.c",
 ]
 

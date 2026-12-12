@@ -3,9 +3,14 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "calendar_model.h"
 #include "driver/i2c_master.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -23,11 +28,18 @@ static const char *TAG = "calendar_board";
 
 #define PCF85063_TIME_REG 0x04
 
-#define CALENDAR_I2C_DATA_TIMEOUT_MS 5000
-#define CALENDAR_I2C_DONE_TIMEOUT_MS 1000
-#define SHTC3_WAKE_DELAY_MS 50
-#define SHTC3_RESET_DELAY_MS 20
-#define SHTC3_MEASURE_DELAY_MS 20
+#define CALENDAR_I2C_DATA_TIMEOUT_MS 1000
+#define CALENDAR_I2C_DONE_TIMEOUT_MS 500
+#define SHTC3_WAKE_DELAY_MS 2
+#define SHTC3_RESET_DELAY_MS 5
+#define SHTC3_MEASURE_DELAY_MS 15
+
+/* Waveshare ESP32-S3-RLCD-4.2 battery voltage divider on GPIO4 (ADC1_CH3, 3x divider) */
+#define CALENDAR_BATTERY_ADC_UNIT ADC_UNIT_1
+#define CALENDAR_BATTERY_ADC_CHANNEL ADC_CHANNEL_3
+#define CALENDAR_BATTERY_ADC_ATTEN ADC_ATTEN_DB_12
+#define CALENDAR_BATTERY_DIVIDER_RATIO 3
+#define CALENDAR_BATTERY_SAMPLES 4
 
 static i2c_master_bus_handle_t s_i2c_bus;
 static i2c_master_dev_handle_t s_shtc3_dev;
@@ -38,6 +50,7 @@ static bool s_rtc_available;
 static bool s_created_i2c_bus;
 static bool s_rtc_synced_this_boot;
 static bool s_system_time_from_rtc_fallback;
+static bool s_rtc_resynced_after_wake;
 
 static bool calendar_get_system_time(struct tm *local_time);
 
@@ -254,6 +267,7 @@ static esp_err_t calendar_sync_rtc_from_system_time(void)
     if (ret == ESP_OK) {
         s_rtc_synced_this_boot = true;
         s_system_time_from_rtc_fallback = false;
+        s_rtc_resynced_after_wake = true;
     }
     return ret;
 #else
@@ -276,17 +290,33 @@ static esp_err_t calendar_read_shtc3(float *temperature_c, float *humidity_perce
     }
 
     uint8_t data[6] = {0};
-    ESP_RETURN_ON_ERROR(calendar_shtc3_wake(), TAG, "SHTC3 wake failed");
-    ESP_RETURN_ON_ERROR(calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_MEASURE_T_RH), TAG, "SHTC3 measure failed");
+    esp_err_t ret = calendar_shtc3_wake();
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+    ret = calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_MEASURE_T_RH);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "SHTC3 measure command failed: %s", esp_err_to_name(ret));
+        goto cleanup;
+    }
+
     vTaskDelay(pdMS_TO_TICKS(SHTC3_MEASURE_DELAY_MS));
-    ESP_RETURN_ON_ERROR(calendar_i2c_wait_done(), TAG, "I2C wait failed");
-    ESP_RETURN_ON_ERROR(i2c_master_receive(s_shtc3_dev, data, sizeof(data), CALENDAR_I2C_DATA_TIMEOUT_MS),
-                        TAG,
-                        "SHTC3 read failed");
-    (void)calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_SLEEP);
+    ret = calendar_i2c_wait_done();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "SHTC3 I2C wait failed: %s", esp_err_to_name(ret));
+        goto cleanup;
+    }
+
+    ret = i2c_master_receive(s_shtc3_dev, data, sizeof(data), CALENDAR_I2C_DATA_TIMEOUT_MS);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "SHTC3 read failed: %s", esp_err_to_name(ret));
+        goto cleanup;
+    }
 
     if (calendar_shtc3_crc(data, 2) != data[2] || calendar_shtc3_crc(&data[3], 2) != data[5]) {
-        return ESP_ERR_INVALID_CRC;
+        ret = ESP_ERR_INVALID_CRC;
+        goto cleanup;
     }
 
     uint16_t raw_temp = ((uint16_t)data[0] << 8) | data[1];
@@ -298,7 +328,12 @@ static esp_err_t calendar_read_shtc3(float *temperature_c, float *humidity_perce
     } else if (*humidity_percent > 100.0f) {
         *humidity_percent = 100.0f;
     }
-    return ESP_OK;
+    ESP_LOGD(TAG, "SHTC3 raw_t=0x%04x raw_rh=0x%04x -> %.2fC %.1f%%",
+             raw_temp, raw_humidity, *temperature_c, *humidity_percent);
+
+cleanup:
+    (void)calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_SLEEP);
+    return ret;
 #else
     (void)temperature_c;
     (void)humidity_percent;
@@ -306,17 +341,114 @@ static esp_err_t calendar_read_shtc3(float *temperature_c, float *humidity_perce
 #endif
 }
 
+static esp_err_t calendar_read_battery_adc(int *battery_mv, int *battery_percent)
+{
+#if CONFIG_CALENDAR_HOME_ENABLE_BATTERY_ADC
+    adc_oneshot_unit_handle_t adc_handle = NULL;
+    adc_cali_handle_t cali_handle = NULL;
+    bool cali_ok = false;
+    esp_err_t ret = ESP_OK;
+
+    adc_oneshot_unit_init_cfg_t unit_cfg = {
+        .unit_id = CALENDAR_BATTERY_ADC_UNIT,
+        .ulp_mode = ADC_ULP_MODE_DISABLE,
+    };
+    ret = adc_oneshot_new_unit(&unit_cfg, &adc_handle);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+    adc_oneshot_chan_cfg_t chan_cfg = {
+        .bitwidth = ADC_BITWIDTH_12,
+        .atten = CALENDAR_BATTERY_ADC_ATTEN,
+    };
+    ret = adc_oneshot_config_channel(adc_handle, CALENDAR_BATTERY_ADC_CHANNEL, &chan_cfg);
+    if (ret != ESP_OK) {
+        goto cleanup;
+    }
+
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    adc_cali_curve_fitting_config_t cali_cfg = {
+        .unit_id = CALENDAR_BATTERY_ADC_UNIT,
+        .chan = CALENDAR_BATTERY_ADC_CHANNEL,
+        .atten = CALENDAR_BATTERY_ADC_ATTEN,
+        .bitwidth = ADC_BITWIDTH_12,
+    };
+    if (adc_cali_create_scheme_curve_fitting(&cali_cfg, &cali_handle) == ESP_OK) {
+        cali_ok = true;
+    }
+#endif
+
+    int raw_sum = 0;
+    int good_samples = 0;
+    for (int i = 0; i < CALENDAR_BATTERY_SAMPLES; i++) {
+        int raw = 0;
+        if (adc_oneshot_read(adc_handle, CALENDAR_BATTERY_ADC_CHANNEL, &raw) == ESP_OK) {
+            raw_sum += raw;
+            good_samples++;
+        }
+    }
+    if (good_samples == 0) {
+        ret = ESP_FAIL;
+        goto cleanup;
+    }
+
+    int raw_avg = raw_sum / good_samples;
+    int pin_mv = 0;
+    if (cali_ok && adc_cali_raw_to_voltage(cali_handle, raw_avg, &pin_mv) == ESP_OK) {
+        /* calibrated mV */
+    } else {
+        pin_mv = (raw_avg * 3100) / 4095;
+    }
+
+    int mv = pin_mv * CALENDAR_BATTERY_DIVIDER_RATIO;
+    if (mv < 1500 || mv > 5200) {
+        ret = ESP_ERR_INVALID_RESPONSE;
+        goto cleanup;
+    }
+
+    if (battery_mv != NULL) {
+        *battery_mv = mv;
+    }
+    if (battery_percent != NULL) {
+        *battery_percent = calendar_model_battery_percent_from_mv(mv);
+    }
+    ret = ESP_OK;
+
+cleanup:
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    if (cali_ok && cali_handle != NULL) {
+        (void)adc_cali_delete_scheme_curve_fitting(cali_handle);
+    }
+#endif
+    if (adc_handle != NULL) {
+        (void)adc_oneshot_del_unit(adc_handle);
+    }
+    return ret;
+#else
+    (void)battery_mv;
+    (void)battery_percent;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 static void calendar_probe_shtc3(void)
 {
 #if CONFIG_CALENDAR_HOME_ENABLE_SHTC3
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED) {
+        /* Skip redundant soft reset on deep-sleep wakeups; first read verifies CRC */
+        s_shtc3_available = true;
+        return;
+    }
+
     esp_err_t ret = calendar_shtc3_wake();
     if (ret == ESP_OK) {
         ret = calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_SOFT_RESET);
     }
     if (ret == ESP_OK) {
         vTaskDelay(pdMS_TO_TICKS(SHTC3_RESET_DELAY_MS));
-        ret = calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_SLEEP);
     }
+    (void)calendar_i2c_write_cmd(s_shtc3_dev, SHTC3_SLEEP);
     s_shtc3_available = (ret == ESP_OK);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "SHTC3 init probe failed: %s", esp_err_to_name(ret));
@@ -411,7 +543,26 @@ esp_err_t calendar_board_data_read(calendar_board_snapshot_t *snapshot)
     snapshot->rtc_available = s_rtc_available;
     snapshot->shtc3_available = s_shtc3_available;
 
-    if (calendar_get_system_time(&snapshot->local_time)) {
+    /*
+     * Across deep sleep, ESP32-S3's internal 150kHz RC oscillator drifts;
+     * prefer the crystal-backed PCF85063 RTC on first read after deep-sleep wake.
+     */
+    bool prefer_rtc = (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED) &&
+                      !s_rtc_resynced_after_wake &&
+                      !s_rtc_synced_this_boot;
+
+    if (prefer_rtc && calendar_read_rtc_time(&snapshot->local_time) == ESP_OK) {
+        time_t rtc_time = mktime(&snapshot->local_time);
+        struct timeval tv = {
+            .tv_sec = rtc_time,
+            .tv_usec = 0,
+        };
+        settimeofday(&tv, NULL);
+        snapshot->time_valid = true;
+        snapshot->rtc_fallback_used = true;
+        s_system_time_from_rtc_fallback = true;
+        s_rtc_resynced_after_wake = true;
+    } else if (calendar_get_system_time(&snapshot->local_time)) {
         snapshot->time_valid = true;
         snapshot->rtc_fallback_used = s_system_time_from_rtc_fallback;
         if (s_rtc_available &&
@@ -435,6 +586,7 @@ esp_err_t calendar_board_data_read(calendar_board_snapshot_t *snapshot)
         snapshot->time_valid = true;
         snapshot->rtc_fallback_used = true;
         s_system_time_from_rtc_fallback = true;
+        s_rtc_resynced_after_wake = true;
     } else {
         calendar_set_unknown_local_time(&snapshot->local_time);
     }
@@ -445,6 +597,13 @@ esp_err_t calendar_board_data_read(calendar_board_snapshot_t *snapshot)
         if (ret != ESP_OK) {
             ESP_LOGW(TAG, "SHTC3 read failed: %s", esp_err_to_name(ret));
         }
+    }
+
+    esp_err_t bat_ret = calendar_read_battery_adc(&snapshot->battery_mv, &snapshot->battery_percent);
+    if (bat_ret == ESP_OK) {
+        snapshot->battery_valid = true;
+    } else if (bat_ret != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "Battery ADC read failed: %s", esp_err_to_name(bat_ret));
     }
 
     return ESP_OK;
