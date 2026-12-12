@@ -112,6 +112,22 @@ class ArchitectureContractTests(unittest.TestCase):
         self.assertIn("CONFIG_LV_USE_BTNMATRIX=y", defaults)
         self.assertIn("CONFIG_LV_USE_CALENDAR=y", defaults)
 
+    def test_development_sop_is_linked_and_actionable(self):
+        sop_path = ROOT / "docs/workflows/development-sop.md"
+        sop = sop_path.read_text(encoding="utf-8")
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+        self.assertTrue(sop_path.is_file())
+        self.assertIn("docs/workflows/development-sop.md", agents)
+        self.assertIn("docs/workflows/development-sop.md", readme)
+        self.assertIn("git status --short --branch", sop)
+        self.assertIn("Classify The Request", sop)
+        self.assertIn("Verification Matrix", sop)
+        self.assertIn("./scripts/render-check.sh build-sim/calendar-render.png", sop)
+        self.assertIn("manual visual review", sop)
+        self.assertIn("git pull --ff-only origin main", sop)
+
     def test_simulator_render_chain_is_preserved_against_calendar_home(self):
         sim_cmake = (ROOT / "sim/CMakeLists.txt").read_text(encoding="utf-8")
         sim_source = (ROOT / "sim/main_sdl.c").read_text(encoding="utf-8")
