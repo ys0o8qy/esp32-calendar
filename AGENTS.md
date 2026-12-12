@@ -45,3 +45,17 @@ Required loop:
 
 Do not treat a passing structural PNG check as sufficient by itself; the image
 must also look visually normal from the checklist above.
+
+## Connected USB Hardware & Deep-Sleep Safety
+
+- Before running `esptool`, `idf.py flash`, or opening any `/dev/cu.usbmodem*`
+  port, identify the target device first via read-only
+  `ioreg -p IOUSB -l -w 0` (`kUSBSerialNumberString` MAC). Never probe or open
+  serial ports belonging to unrelated Espressif devices (such as a plugged-in
+  ESPHome Bluetooth gateway), because macOS USB-Serial/JTAG open/probe toggles
+  DTR/RTS and resets or halts them.
+- In Deep Sleep mode, the RLCD board's USB Serial/JTAG disappears between
+  minute wakeups; ask the user to press `KEY` (GPIO18) for config mode (or hold
+  `BOOT` + tap `RST`) before flashing.
+- Never calibrate SHTC3 temperature/humidity offsets while USB-C is charging
+  the 18650 battery; see `docs/rlcd-battery-clock-guide.md`.
